@@ -221,8 +221,8 @@ impl<B: Backend> Api<B> {
     ///
     /// let api = Api::new(MemoryBackend::new(), "http://stac.test").unwrap();
     /// # tokio_test::block_on(async {
-    /// // The memory backend does not search collections.
-    /// assert!(api.collection_search(CollectionSearch::default()).await.is_err());
+    /// let collections = api.collection_search(CollectionSearch::default()).await.unwrap();
+    /// assert!(collections.collections.is_empty());
     /// # })
     /// ```
     pub async fn collection_search(&self, search: CollectionSearch) -> Result<Collections> {
@@ -506,7 +506,10 @@ mod tests {
     use crate::MemoryBackend;
     use http::Method;
     use stac::api::TransactionClient;
-    use stac::api::{ITEM_SEARCH_URI, Items, Search};
+    use stac::api::{
+        COLLECTION_SEARCH_FILTER_URIS, COLLECTION_SEARCH_URIS, CollectionSearch, ITEM_SEARCH_URI,
+        Items, Search,
+    };
     use stac::{Catalog, Collection, Item, Links};
     use std::collections::HashSet;
 
@@ -608,36 +611,76 @@ mod tests {
     }
 
     #[test]
-    fn memory_backend_does_not_claim_collection_search() {
+    fn conformance_claims_collection_search_only_when_supported() {
         let api = test_api(MemoryBackend::new());
         let conformance = api.conformance();
-        assert!(
-            !conformance
-                .conforms_to
-                .iter()
-                .any(|uri| uri.contains("collection-search"))
+        for uri in COLLECTION_SEARCH_URIS
+            .iter()
+            .chain(COLLECTION_SEARCH_FILTER_URIS.iter())
+        {
+            assert!(conformance.conforms_to.contains(&uri.to_string()), "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn collection_search() {
+        let api = test_api(crate::backend::memory::tests::searchable_backend().await);
+        let search = CollectionSearch {
+            q: Some("elevation".to_string()),
+            limit: Some(1),
+            ..Default::default()
+        };
+        let collections = api.collection_search(search).await.unwrap();
+        assert_eq!(collections.number_matched, Some(2));
+        assert_eq!(collections.number_returned, Some(1));
+        assert_link!(
+            collections.link("root"),
+            "http://stac.test/",
+            "application/json"
+        );
+        assert_link!(
+            collections.link("self"),
+            "http://stac.test/collections?limit=1&q=elevation",
+            "application/json"
+        );
+        assert_link!(
+            collections.link("next"),
+            "http://stac.test/collections?limit=1&q=elevation&token=1",
+            "application/json"
+        );
+        assert!(collections.link("prev").is_none());
+        let collection = &collections.collections[0];
+        assert_link!(
+            collection.link("self"),
+            "http://stac.test/collections/alpha",
+            "application/json"
         );
     }
 
     #[tokio::test]
-    async fn root_without_collection_search_has_no_collection_queryables() {
+    async fn root_links_collection_queryables_when_collection_filter_is_supported() {
         let root = test_api(MemoryBackend::new()).root().await.unwrap();
         assert!(
             root.catalog
                 .links
                 .iter()
-                .all(|link| !link.href.ends_with("/collection-queryables"))
+                .any(|link| link.href.ends_with("/collection-queryables"))
         );
     }
 
     #[tokio::test]
-    async fn collection_search_unsupported() {
-        let api = test_api(MemoryBackend::new());
-        let error = api
-            .collection_search(stac::api::CollectionSearch::default())
-            .await
-            .unwrap_err();
-        assert!(matches!(error, crate::Error::Unsupported(_)));
+    async fn collection_search_keeps_the_filter_in_links() {
+        let api = test_api(crate::backend::memory::tests::searchable_backend().await);
+        let search = CollectionSearch {
+            filter: Some(stac::api::Filter::Cql2Text("license = 'CC-BY-4.0'".into())),
+            limit: Some(1),
+            ..Default::default()
+        };
+        let collections = api.collection_search(search).await.unwrap();
+        let next = collections.link("next").unwrap();
+        assert!(next.href.contains("filter=license"), "{}", next.href);
+        assert!(next.href.contains("filter-lang=cql2-text"), "{}", next.href);
+        assert!(next.href.contains("token=1"), "{}", next.href);
     }
 
     #[tokio::test]

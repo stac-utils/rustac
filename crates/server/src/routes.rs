@@ -366,10 +366,59 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn collections_ignores_search_parameters_without_backend_support() {
-        let response = get(MemoryBackend::new(), "/collections?q=dem&limit=1").await;
+    async fn body(response: Response<Body>) -> serde_json::Value {
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    async fn body_ids(response: Response<Body>) -> Vec<String> {
         assert_eq!(response.status(), StatusCode::OK);
+        body(response).await["collections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["id"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn collections_search() {
+        let backend = crate::backend::memory::tests::searchable_backend().await;
+        let response = get(backend.clone(), "/collections?q=elevation&sortby=-title").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = body(response).await;
+        assert_eq!(body["numberMatched"], 2);
+        assert_eq!(body["collections"][0]["id"], "gamma");
+
+        let response = get(
+            backend.clone(),
+            "/collections?filter=license%20%3D%20%27MIT%27",
+        )
+        .await;
+        assert_eq!(body_ids(response).await, ["beta"]);
+
+        // A box across the antimeridian is valid.
+        let response = get(backend, "/collections?bbox=175,0,-175,5").await;
+        assert_eq!(body_ids(response).await, ["beta"]);
+    }
+
+    #[tokio::test]
+    async fn collections_search_bad_requests() {
+        let backend = crate::backend::memory::tests::searchable_backend().await;
+        for uri in [
+            "/collections?bbox=1,2,3",
+            "/collections?bbox=0,10,1,5",
+            "/collections?datetime=2024-02-01T00:00:00Z/2024-01-01T00:00:00Z",
+            "/collections?limit=ten",
+            "/collections?filter=license%20%3D",
+            "/collections?filter-lang=cql-json&filter=x",
+            "/collections?token=abc",
+        ] {
+            let response = get(backend.clone(), uri).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{uri}");
+        }
     }
 
     #[tokio::test]

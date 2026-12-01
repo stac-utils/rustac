@@ -1,6 +1,6 @@
 #[cfg(feature = "duckdb")]
 mod duckdb;
-mod memory;
+pub(crate) mod memory;
 #[cfg(feature = "pgstac")]
 mod pgstac;
 
@@ -63,7 +63,7 @@ pub trait Backend:
     /// ```
     /// use stac_server::{MemoryBackend, Backend};
     ///
-    /// assert!(!MemoryBackend::new().has_collection_search());
+    /// assert!(MemoryBackend::new().has_collection_search());
     /// ```
     fn has_collection_search(&self) -> bool {
         false
