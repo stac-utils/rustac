@@ -3,7 +3,8 @@ use http::Method;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use stac::api::{
-    Collections, CollectionsClient, Conformance, ItemCollection, Items, ItemsClient, Root, Search,
+    CollectionSearch, Collections, CollectionsClient, Conformance, GetCollectionSearch,
+    ItemCollection, Items, ItemsClient, Root, Search,
 };
 use stac::{Catalog, Collection, Fields, Item, Link, Links, mime::APPLICATION_OPENAPI_3_0};
 use url::Url;
@@ -126,6 +127,17 @@ impl<B: Backend> Api<B> {
                 .r#type("application/schema+json".to_string()),
             );
         }
+        // After the item queryables, so a client that takes the first `queryables` link
+        // still gets the item ones. Offered only where conformance claims the filter.
+        if self.backend.has_collection_search() && self.backend.has_collection_filter() {
+            catalog.links.push(
+                Link::new(
+                    self.url("/collection-queryables")?,
+                    "http://www.opengis.net/def/rel/ogc/1.0/queryables",
+                )
+                .r#type("application/schema+json".to_string()),
+            );
+        }
         Ok(Root {
             catalog,
             conformance: self.conformance(),
@@ -149,6 +161,12 @@ impl<B: Backend> Api<B> {
         }
         if self.backend.has_filter() {
             conformance = conformance.filter();
+        }
+        if self.backend.has_collection_search() {
+            conformance = conformance.collection_search();
+            if self.backend.has_collection_filter() {
+                conformance = conformance.collection_search_filter();
+            }
         }
         conformance
     }
@@ -188,6 +206,61 @@ impl<B: Backend> Api<B> {
             self.set_collection_links(collection)?;
         }
         Ok(collections)
+    }
+
+    /// Searches collections.
+    ///
+    /// Returns [Error::Unsupported] unless the backend
+    /// [has collection search](crate::Backend::has_collection_search).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use stac::api::CollectionSearch;
+    /// use stac_server::{Api, MemoryBackend};
+    ///
+    /// let api = Api::new(MemoryBackend::new(), "http://stac.test").unwrap();
+    /// # tokio_test::block_on(async {
+    /// // The memory backend does not search collections.
+    /// assert!(api.collection_search(CollectionSearch::default()).await.is_err());
+    /// # })
+    /// ```
+    pub async fn collection_search(&self, search: CollectionSearch) -> Result<Collections> {
+        // Before the query runs, so a search whose links can't be built fails cheaply, as a 400.
+        let get = GetCollectionSearch::try_from(search.clone())
+            .map_err(|error| Error::BadRequest(error.to_string()))?;
+        let mut collections = self.backend.collection_search(search).await?;
+        collections.set_link(Link::root(self.root.clone()).json());
+        collections.set_link(self.collections_link(get.clone(), "self")?);
+        for (rel, pagination) in [
+            ("next", collections.next.take()),
+            ("prev", collections.prev.take()),
+        ] {
+            if let Some(pagination) = pagination {
+                let mut get = get.clone();
+                for (key, value) in pagination {
+                    let text = value
+                        .as_str()
+                        .map_or_else(|| value.to_string(), str::to_owned);
+                    let _ = get.additional_fields.insert(key, text);
+                }
+                collections.set_link(self.collections_link(get, rel)?);
+            }
+        }
+        collections.number_returned = Some(collections.collections.len() as u64);
+        for collection in collections.collections.iter_mut() {
+            self.set_collection_links(collection)?;
+        }
+        Ok(collections)
+    }
+
+    fn collections_link(&self, get: GetCollectionSearch, rel: &str) -> Result<Link> {
+        let mut url = self.url("/collections")?;
+        let query = serde_urlencoded::to_string(get)?;
+        if !query.is_empty() {
+            url.set_query(Some(&query));
+        }
+        Ok(Link::new(url, rel).json().method("GET"))
     }
 
     /// Returns the collections from the backend.
@@ -357,13 +430,15 @@ impl<B: Backend> Api<B> {
         collection
             .set_link(Link::self_(self.url(&format!("/collections/{}", collection.id))?).json());
         collection.set_link(Link::parent(self.root.clone()).json());
-        collection.set_link(
-            Link::new(
-                self.url(&format!("/collections/{}/items", collection.id))?,
-                "items",
-            )
-            .geojson(),
-        );
+        if self.backend.has_item_search() {
+            collection.set_link(
+                Link::new(
+                    self.url(&format!("/collections/{}/items", collection.id))?,
+                    "items",
+                )
+                .geojson(),
+            );
+        }
         Ok(())
     }
 
@@ -530,6 +605,39 @@ mod tests {
                 "{conformance_class} not in the conforms_to list"
             );
         }
+    }
+
+    #[test]
+    fn memory_backend_does_not_claim_collection_search() {
+        let api = test_api(MemoryBackend::new());
+        let conformance = api.conformance();
+        assert!(
+            !conformance
+                .conforms_to
+                .iter()
+                .any(|uri| uri.contains("collection-search"))
+        );
+    }
+
+    #[tokio::test]
+    async fn root_without_collection_search_has_no_collection_queryables() {
+        let root = test_api(MemoryBackend::new()).root().await.unwrap();
+        assert!(
+            root.catalog
+                .links
+                .iter()
+                .all(|link| !link.href.ends_with("/collection-queryables"))
+        );
+    }
+
+    #[tokio::test]
+    async fn collection_search_unsupported() {
+        let api = test_api(MemoryBackend::new());
+        let error = api
+            .collection_search(stac::api::CollectionSearch::default())
+            .await
+            .unwrap_err();
+        assert!(matches!(error, crate::Error::Unsupported(_)));
     }
 
     #[tokio::test]

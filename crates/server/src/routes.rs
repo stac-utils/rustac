@@ -11,7 +11,10 @@ use axum::{
 use bytes::{BufMut, BytesMut};
 use http::Method;
 use serde::Serialize;
-use stac::api::{Collections, GetItems, GetSearch, ItemCollection, Items, Root, Search};
+use stac::api::{
+    CollectionSearch, Collections, GetCollectionSearch, GetItems, GetSearch, ItemCollection, Items,
+    Root, Search,
+};
 use stac::{
     Collection, Item,
     mime::{APPLICATION_GEOJSON, APPLICATION_OPENAPI_3_0},
@@ -42,6 +45,7 @@ pub struct GeoJson<T>(pub T);
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         match self {
+            Error::Server(crate::Error::BadRequest(message)) => (StatusCode::BAD_REQUEST, message),
             Error::Server(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()),
             Error::NotFound(message) => (StatusCode::NOT_FOUND, message),
             Error::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
@@ -106,6 +110,7 @@ pub fn from_api<B: Backend>(api: Api<B>) -> Router {
         .route("/api.html", get(service_doc))
         .route("/conformance", get(conformance))
         .route("/queryables", get(queryables))
+        .route("/collection-queryables", get(collection_queryables))
         .route("/collections", get(collections))
         .route("/collections/{collection_id}", get(collection))
         .route("/collections/{collection_id}/items", get(items))
@@ -160,8 +165,29 @@ pub async fn queryables<B: Backend>(State(api): State<Api<B>>) -> Response {
 
 /// Returns the `/collections` endpoint from the [ogcapi-features conformance
 /// class](https://github.com/radiantearth/stac-api-spec/blob/release/v1.0.0/ogcapi-features/README.md#endpoints).
-pub async fn collections<B: Backend>(State(api): State<Api<B>>) -> Result<Json<Collections>> {
-    api.collections().await.map(Json).map_err(Error::from)
+pub async fn collections<B: Backend>(
+    State(api): State<Api<B>>,
+    search: Query<GetCollectionSearch>,
+) -> Result<Json<Collections>> {
+    if !api.backend.has_collection_search() {
+        return api.collections().await.map(Json).map_err(Error::from);
+    }
+    let search = CollectionSearch::try_from(search.0)
+        .and_then(CollectionSearch::valid)
+        .map_err(|error| Error::BadRequest(format!("invalid query: {error}")))?;
+    api.collection_search(search)
+        .await
+        .map(Json)
+        .map_err(Error::from)
+}
+
+/// Returns the `/collection-queryables` endpoint.
+pub async fn collection_queryables<B: Backend>(State(api): State<Api<B>>) -> Response {
+    (
+        [(CONTENT_TYPE, "application/schema+json")],
+        Json(api.backend.collection_queryables()),
+    )
+        .into_response()
 }
 
 /// Returns the `/collections/{collectionId}` endpoint from the [ogcapi-features
@@ -337,6 +363,22 @@ mod tests {
         assert_eq!(
             response.headers().get(CONTENT_TYPE).unwrap(),
             "application/json"
+        );
+    }
+
+    #[tokio::test]
+    async fn collections_ignores_search_parameters_without_backend_support() {
+        let response = get(MemoryBackend::new(), "/collections?q=dem&limit=1").await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn collection_queryables() {
+        let response = get(MemoryBackend::new(), "/collection-queryables").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(CONTENT_TYPE).unwrap(),
+            "application/schema+json"
         );
     }
 
