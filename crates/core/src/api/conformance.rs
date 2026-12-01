@@ -28,6 +28,25 @@ pub const FILTER_URIS: [&str; 5] = [
     "http://www.opengis.net/spec/cql2/1.0/conf/cql2-json",
 ];
 
+/// The conformance classes for [collection
+/// search](https://github.com/stac-api-extensions/collection-search): core,
+/// free-text, sort, and the OGC API - Common simple query it builds on.
+pub const COLLECTION_SEARCH_URIS: [&str; 4] = [
+    "https://api.stacspec.org/v1.0.0/collection-search",
+    "http://www.opengis.net/spec/ogcapi-common-2/1.0/conf/simple-query",
+    "https://api.stacspec.org/v1.0.0-rc.1/collection-search#free-text",
+    "https://api.stacspec.org/v1.1.0/collection-search#sort",
+];
+
+/// The conformance classes for [filtering
+/// collections](https://github.com/stac-api-extensions/collection-search#filter).
+pub const COLLECTION_SEARCH_FILTER_URIS: [&str; 4] = [
+    "https://api.stacspec.org/v1.0.0-rc.4/collection-search#filter",
+    "http://www.opengis.net/spec/ogcapi-features-3/1.0/conf/filter",
+    "http://www.opengis.net/spec/cql2/1.0/conf/cql2-text",
+    "http://www.opengis.net/spec/cql2/1.0/conf/cql2-json",
+];
+
 /// To support "generic" clients that want to access multiple OGC API Features
 /// implementations - and not "just" a specific API / server, the server has to
 /// declare the conformance classes it implements and conforms to.
@@ -96,8 +115,52 @@ impl Conformance {
     /// let conformance = Conformance::new().item_search();
     /// ```
     pub fn filter(mut self) -> Conformance {
-        self.conforms_to
-            .extend(FILTER_URIS.iter().map(|s| s.to_string()));
+        self.add(&FILTER_URIS);
+        self
+    }
+
+    /// Adds each uri that is not already listed, so that classes shared by two
+    /// extensions (e.g. the CQL2 ones) appear once whichever is added first.
+    fn add(&mut self, uris: &[&str]) {
+        for uri in uris {
+            if !self.conforms_to.iter().any(|existing| existing == uri) {
+                self.conforms_to.push(uri.to_string());
+            }
+        }
+    }
+
+    /// Adds the collection search conformance classes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use stac::api::{Conformance, COLLECTION_SEARCH_URIS};
+    ///
+    /// let conformance = Conformance::new().collection_search();
+    /// assert!(conformance.conforms_to.contains(&COLLECTION_SEARCH_URIS[0].to_string()));
+    /// ```
+    pub fn collection_search(mut self) -> Conformance {
+        self.add(&COLLECTION_SEARCH_URIS);
+        self
+    }
+
+    /// Adds the collection search filter conformance classes.
+    ///
+    /// Classes that [Conformance::filter] also adds are not listed twice.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use stac::api::Conformance;
+    ///
+    /// let conformance = Conformance::new().filter().collection_search_filter();
+    /// let mut uris = conformance.conforms_to.clone();
+    /// uris.sort();
+    /// uris.dedup();
+    /// assert_eq!(uris.len(), conformance.conforms_to.len());
+    /// ```
+    pub fn collection_search_filter(mut self) -> Conformance {
+        self.add(&COLLECTION_SEARCH_FILTER_URIS);
         self
     }
 }
