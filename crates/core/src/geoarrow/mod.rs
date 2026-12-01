@@ -165,7 +165,7 @@ impl Writer {
             }
         }
         match object.remove("proj:geometry") {
-            Some(Value::Null) => self.proj_geometry_builder.append_null(),
+            Some(Value::Null) | None => self.proj_geometry_builder.append_null(),
             Some(value) => {
                 let geometry: geojson::Geometry = serde_json::from_value(value)?;
                 let mut cursor = Cursor::new(Vec::new());
@@ -176,7 +176,6 @@ impl Writer {
                 )?;
                 self.proj_geometry_builder.append_value(cursor.into_inner());
             }
-            None => {}
         }
         if let Some(bbox) = object.remove("bbox") {
             let bbox = convert_bbox(bbox)?;
@@ -235,7 +234,7 @@ impl Writer {
         columns.push(geometry_array.to_array_ref());
         schema_builder.push(geometry_array.data_type().to_field("geometry", true));
         let proj_geometry_array = self.proj_geometry_builder.finish();
-        if !proj_geometry_array.is_empty() {
+        if proj_geometry_array.null_count() < proj_geometry_array.len() {
             let data_type = proj_geometry_array.data_type().clone();
             columns.push(Arc::new(proj_geometry_array));
             schema_builder.push(Field::new("proj:geometry", data_type, true));
@@ -490,6 +489,36 @@ mod tests {
                 .schema()
                 .column_with_name("proj:geometry")
                 .is_some()
+        );
+    }
+
+    #[test]
+    fn mixed_proj_geometry() {
+        use arrow_array::Array;
+
+        let with_proj: Item =
+            crate::read("examples/extensions-collection/proj-example/proj-example.json").unwrap();
+        let mut without_proj: Item = crate::read("examples/simple-item.json").unwrap();
+        without_proj.id = "no-proj".to_string();
+        let (record_batch, _) = super::encode(vec![with_proj, without_proj]).unwrap();
+        let (index, _) = record_batch
+            .schema()
+            .column_with_name("proj:geometry")
+            .unwrap();
+        let column = record_batch.column(index);
+        assert_eq!(column.len(), 2);
+        assert!(column.is_valid(0));
+        assert!(column.is_null(1));
+
+        let (record_batch, _) = super::encode(vec![
+            crate::read::<Item>("examples/simple-item.json").unwrap(),
+        ])
+        .unwrap();
+        assert!(
+            record_batch
+                .schema()
+                .column_with_name("proj:geometry")
+                .is_none()
         );
     }
 
