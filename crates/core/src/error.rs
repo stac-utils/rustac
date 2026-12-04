@@ -62,6 +62,10 @@ pub enum Error {
     #[error("invalid file path: {0}")]
     InvalidFilePath(String),
 
+    /// A search parameter has a value that can never be valid, e.g. `limit=0`.
+    #[error("invalid search: {0}")]
+    InvalidSearch(&'static str),
+
     /// [std::io::Error]
     #[error(transparent)]
     Io(#[from] std::io::Error),

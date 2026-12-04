@@ -28,6 +28,8 @@ axum = { workspace = true, optional = true }
 bb8 = { workspace = true, optional = true }
 bb8-postgres = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
+chrono.workspace = true
+cql2.workspace = true
 futures-core.workspace = true
 http.workspace = true
 mime = { workspace = true, optional = true }
