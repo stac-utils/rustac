@@ -324,16 +324,18 @@ fn set_column_for_json_rows(
                 .zip(inner_objs)
                 .filter_map(|(maybe_row, maybe_obj)| maybe_row.as_mut().map(|row| (row, maybe_obj)))
                 .for_each(|(row, maybe_obj)| {
-                    let json = if let Some(obj) = maybe_obj {
-                        if col_name == "bbox" {
-                            convert_bbox(obj)
-                        } else {
-                            Value::Object(obj)
-                        }
-                    } else {
-                        Value::Null
-                    };
-                    row.insert(col_name.to_string(), json);
+                    let json = maybe_obj
+                        .map(|obj| {
+                            if col_name == "bbox" {
+                                convert_bbox(obj)
+                            } else {
+                                Value::Object(obj)
+                            }
+                        })
+                        .unwrap_or(Value::Null);
+                    if explicit_nulls || !json.is_null() {
+                        row.insert(col_name.to_string(), json);
+                    }
                 });
         }
         DataType::List(_) => {
@@ -477,11 +479,16 @@ fn set_geometry_column_for_json_rows(
     array: Arc<dyn GeoArrowArray>,
     col_name: &str,
 ) -> Result<(), Error> {
+    let nulls = array.logical_nulls();
     for (i, row) in rows
         .iter_mut()
         .enumerate()
         .filter_map(|(i, maybe_row)| maybe_row.as_mut().map(|row| (i, row)))
     {
+        if nulls.as_ref().is_some_and(|nulls| nulls.is_null(i)) {
+            let _ = row.insert(col_name.to_string(), Value::Null);
+            continue;
+        }
         use GeoArrowType::*;
         let value = match array.data_type() {
             Point(_) => GeometryValue::from(&array.as_point().value(i)?.to_point()),
