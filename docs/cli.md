@@ -4,25 +4,38 @@ description: The rustac command-line interface (CLI)
 
 # Command-line interface (CLI)
 
-The **rustac** command-line interface can be installed two ways.
-If you have Rust, use `cargo`:
+With Rust 1.95 or later, install **rustac** with Cargo:
 
 ```sh
-cargo install rustac # to use libduckdb on your system
-# or
-DUCKDB_DOWNLOAD_LIB=1 cargo install rustac -F duckdb-bundled  # to build libduckdb on install
+cargo install rustac
 ```
 
-The CLI is called **rustac**:
+On supported platforms, the build downloads a prebuilt DuckDB 2.0.1 shared library.
+The installed CLI still needs to find that library at runtime.
+On Linux, add the directory containing `libduckdb.so` to `LD_LIBRARY_PATH` if it isn't on the system library path.
 
-```shell
-rustac --help
+To use an existing DuckDB 2.0.1 installation instead of downloading it, point `DUCKDB_LIB_DIR` at the library directory:
+
+```sh
+DUCKDB_LIB_DIR=/path/to/lib cargo install rustac
 ```
 
-If you don't have DuckDB on your system, you can also use the Python wheel, which includes **libduckdb**:
+To compile DuckDB from source and link it statically, use `duckdb-bundled`:
+
+```sh
+cargo install rustac -F duckdb-bundled
+```
+
+You can also install the Python wheel, which includes **libduckdb**:
 
 ```shell
 python -m pip install rustac
+```
+
+Check the installation with:
+
+```shell
+rustac --help
 ```
 
 To get shell completions, use:

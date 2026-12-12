@@ -10,20 +10,26 @@ Command Line Interface (CLI) for [STAC](https://stacspec.org/), named `rustac`.
 
 ## Installation
 
-If you have DuckDB on your system:
+With Rust 1.95 or later, install **rustac** with Cargo:
 
 ```sh
 cargo install rustac
 ```
 
-> [!TIP]
-> Set `DUCKDB_LIB_DIR` to the directory containing your **libduckdb**.
-> If you're on macos and using [Homebrew](https://brew.sh/), this might be `export DUCKDB_LIB_DIR=/opt/homebrew/lib`
+On supported platforms, the build downloads a prebuilt DuckDB 2.0.1 shared library.
+The installed CLI still needs to find that library at runtime.
+On Linux, add the directory containing `libduckdb.so` to `LD_LIBRARY_PATH` if it isn't on the system library path.
 
-Otherwise:
+To use an existing DuckDB 2.0.1 installation instead of downloading it, point `DUCKDB_LIB_DIR` at the library directory:
 
 ```sh
-DUCKDB_DOWNLOAD_LIB=1 cargo install rustac -F duckdb-bundled  # (slow)
+DUCKDB_LIB_DIR=/path/to/lib cargo install rustac
+```
+
+To build a CLI that doesn't need a separate DuckDB library, compile DuckDB from source:
+
+```sh
+cargo install rustac -F duckdb-bundled
 ```
 
 Then:
