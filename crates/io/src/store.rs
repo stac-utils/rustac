@@ -248,6 +248,7 @@ impl StacStore {
                 Ok(PutResult {
                     e_tag: None,
                     version: None,
+                    extensions: Default::default(),
                 })
             }
             _ => {
@@ -286,8 +287,8 @@ where
 #[cfg(feature = "geoparquet")]
 pub mod geoparquet {
     use crate::Result;
-    use object_store::{ObjectStore, path::Path};
-    use parquet::arrow::async_writer::{AsyncArrowWriter, ParquetObjectWriter};
+    use object_store::{ObjectStore, buffered::BufWriter, path::Path};
+    use parquet::arrow::async_writer::AsyncArrowWriter;
     use stac::geoarrow::Options;
     use stac::geoparquet::{WriterOptions, WriterState};
     use stac::{Collection, Item};
@@ -296,7 +297,7 @@ pub mod geoparquet {
     /// Writes stac-geoparquet to an object store.
     pub struct StacGeoparquetObjectWriter {
         state: WriterState,
-        writer: AsyncArrowWriter<ParquetObjectWriter>,
+        writer: AsyncArrowWriter<BufWriter>,
     }
 
     impl StacGeoparquetObjectWriter {
@@ -308,9 +309,8 @@ pub mod geoparquet {
             writer_options: WriterOptions,
         ) -> Result<StacGeoparquetObjectWriter> {
             let (state, record_batch) = WriterState::new(options, items)?;
-            let object_store_writer = ParquetObjectWriter::new(store.clone(), path);
             let mut writer = AsyncArrowWriter::try_new(
-                object_store_writer,
+                BufWriter::new(store, path),
                 record_batch.schema(),
                 Some(writer_options.into()),
             )?;

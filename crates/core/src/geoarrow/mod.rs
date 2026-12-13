@@ -435,6 +435,7 @@ mod tests {
     use super::Encoder;
     use crate::{Item, ItemCollection};
     use arrow_array::RecordBatchIterator;
+    use arrow_schema::{DataType, TimeUnit};
 
     #[test]
     fn has_type() {
@@ -446,12 +447,32 @@ mod tests {
     #[test]
     fn roundtrip() {
         let item: Item = crate::read("examples/simple-item.json").unwrap();
-        let (record_batch, schema) = super::encode(vec![item]).unwrap();
-        let _ = super::from_record_batch_reader(RecordBatchIterator::new(
-            vec![record_batch].into_iter().map(Ok),
+        let (record_batch, schema) = super::encode(vec![item.clone()]).unwrap();
+        assert_eq!(
+            schema
+                .field_with_name("geometry")
+                .unwrap()
+                .extension_type_name(),
+            Some("geoarrow.geometry"),
+        );
+        assert_eq!(
+            schema.field_with_name("datetime").unwrap().data_type(),
+            &DataType::Timestamp(TimeUnit::Millisecond, Some("UTC".into())),
+        );
+
+        let decoded = super::from_record_batch_reader(RecordBatchIterator::new(
+            [Ok(record_batch)].into_iter(),
             schema,
         ))
         .unwrap();
+        let [decoded] = decoded.items.as_slice() else {
+            panic!("expected one decoded item");
+        };
+        assert_eq!(decoded.geometry, item.geometry);
+        assert_eq!(decoded.collection, item.collection);
+        assert_eq!(decoded.properties.datetime, item.properties.datetime);
+        assert_eq!(decoded.links, item.links);
+        assert_eq!(decoded.assets, item.assets);
     }
 
     #[test]
@@ -495,8 +516,6 @@ mod tests {
 
     #[test]
     fn dictionary_encoded_columns() {
-        use arrow_schema::DataType;
-
         let item: Item = crate::read("examples/simple-item.json").unwrap();
         let (record_batch, _) = super::encode(vec![item]).unwrap();
         let schema = record_batch.schema();
