@@ -3,7 +3,7 @@ use bb8::Pool;
 use bb8_postgres::PostgresConnectionManager;
 use futures_core::Stream;
 use pgstac::Pgstac;
-use rustls::{ClientConfig, RootCertStore};
+use rustls::{ClientConfig, RootCertStore, crypto::aws_lc_rs::default_provider};
 use serde_json::Map;
 use stac::api::{
     CollectionsClient, ItemCollection, ItemsClient, Search, StreamItemsClient, TransactionClient,
@@ -45,10 +45,9 @@ impl PgstacBackend<MakeRustlsConnect> {
     pub async fn new_from_stringlike(
         params: impl ToString,
     ) -> Result<PgstacBackend<MakeRustlsConnect>> {
-        let _ = rustls::crypto::aws_lc_rs::default_provider()
-            .install_default()
-            .expect("The default provider should install without problems");
-        let config = ClientConfig::builder()
+        let config = ClientConfig::builder_with_provider(default_provider().into())
+            .with_safe_default_protocol_versions()
+            .expect("AWS-LC supports the default TLS protocol versions")
             .with_root_certificates(RootCertStore::empty())
             .with_no_client_auth();
         let tls = MakeRustlsConnect::new(config);
