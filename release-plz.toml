@@ -16,6 +16,7 @@ name = "stac-io"
 
 [[package]]
 name = "stac-server"
+semver_check = false # pgstac depends on registry stac, which conflicts with the path stac outside the workspace
 
 [[package]]
 name = "stac-validate"
