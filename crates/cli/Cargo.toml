@@ -60,5 +60,5 @@ doc = false
 test = false
 
 [package.metadata.docs.rs]
-all-features = true
+features = ["pgstac"]
 rustdoc-args = ["--cfg", "docsrs"]
