@@ -83,10 +83,12 @@ impl Conformance {
     /// let conformance = Conformance::new().ogcapi_features();
     /// ```
     pub fn ogcapi_features(mut self) -> Conformance {
-        self.conforms_to.push(FEATURES_URI.to_string());
-        self.conforms_to.push(COLLECTIONS_URI.to_string());
-        self.conforms_to.push(OGC_API_FEATURES_URI.to_string());
-        self.conforms_to.push(GEOJSON_URI.to_string());
+        self.add(&[
+            FEATURES_URI,
+            COLLECTIONS_URI,
+            OGC_API_FEATURES_URI,
+            GEOJSON_URI,
+        ]);
         self
     }
 
@@ -101,7 +103,7 @@ impl Conformance {
     /// let conformance = Conformance::new().item_search();
     /// ```
     pub fn item_search(mut self) -> Conformance {
-        self.conforms_to.push(ITEM_SEARCH_URI.to_string());
+        self.add(&[ITEM_SEARCH_URI]);
         self
     }
 
