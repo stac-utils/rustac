@@ -10,6 +10,7 @@ use stac::api::{
     stream_pages,
 };
 use stac::{Collection, Item};
+use std::sync::Arc;
 use tokio_postgres::{
     Socket,
     tls::{MakeTlsConnect, TlsConnect},
@@ -45,12 +46,13 @@ impl PgstacBackend<MakeRustlsConnect> {
     pub async fn new_from_stringlike(
         params: impl ToString,
     ) -> Result<PgstacBackend<MakeRustlsConnect>> {
-        let _ = rustls::crypto::aws_lc_rs::default_provider()
-            .install_default()
-            .expect("The default provider should install without problems");
-        let config = ClientConfig::builder()
-            .with_root_certificates(RootCertStore::empty())
-            .with_no_client_auth();
+        let config = ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .expect("aws-lc-rs should support the default protocol versions")
+        .with_root_certificates(RootCertStore::empty())
+        .with_no_client_auth();
         let tls = MakeRustlsConnect::new(config);
         PgstacBackend::new_from_stringlike_and_tls(params, tls).await
     }

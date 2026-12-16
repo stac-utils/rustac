@@ -71,6 +71,7 @@
 
 mod adapters;
 mod client;
+mod collection_search;
 mod collections;
 mod conformance;
 mod fields;
@@ -95,10 +96,11 @@ pub use client::{
 };
 #[cfg(not(feature = "async"))]
 pub use client::{CollectionsClient, ItemsClient, PagedCollectionsClient, TransactionClient};
+pub use collection_search::{CollectionSearch, GetCollectionSearch};
 pub use collections::Collections;
 pub use conformance::{
-    COLLECTIONS_URI, CORE_URI, Conformance, FEATURES_URI, FILTER_URIS, GEOJSON_URI,
-    ITEM_SEARCH_URI, OGC_API_FEATURES_URI,
+    COLLECTION_SEARCH_FILTER_URIS, COLLECTION_SEARCH_URIS, COLLECTIONS_URI, CORE_URI, Conformance,
+    FEATURES_URI, FILTER_URIS, GEOJSON_URI, ITEM_SEARCH_URI, OGC_API_FEATURES_URI,
 };
 pub use fields::Fields;
 pub use filter::Filter;
