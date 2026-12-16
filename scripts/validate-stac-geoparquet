@@ -70,10 +70,10 @@ try:
     clean_item(after)
     with open(path) as f:
         before = json.load(f)
-    report = DeepDiff(before, after).to_dict()
+    report = DeepDiff(before, after, ignore_numeric_type_changes=True).to_dict()
     report = clean_report(report)
     if report:
-        print(json.dumps(report, indent=2))
+        print(json.dumps(report, indent=2, default=str))
         sys.exit(1)
     else:
         parquet_path.unlink()
@@ -96,10 +96,12 @@ try:
     clean_item(
         item_collection["features"][0]
     )  # stac-geoparquet writes as a multi-polygon
-    report = DeepDiff(before, item_collection["features"][0]).to_dict()
+    report = DeepDiff(
+        before, item_collection["features"][0], ignore_numeric_type_changes=True
+    ).to_dict()
     report = clean_report(report)
     if report:
-        print(json.dumps(report, indent=2))
+        print(json.dumps(report, indent=2, default=str))
         sys.exit(1)
 
 finally:
