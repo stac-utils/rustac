@@ -837,6 +837,18 @@ mod tests {
     }
 
     #[test]
+    fn roundtrip_null_geometry() {
+        let item_with_geometry: Item = crate::read("examples/simple-item.json").unwrap();
+        let item = Item::new("no-geometry");
+        let mut cursor = Cursor::new(Vec::new());
+        super::into_writer(&mut cursor, vec![item_with_geometry, item]).unwrap();
+        let bytes = Bytes::from(cursor.into_inner());
+        let item_collection = super::from_reader(bytes).unwrap();
+        assert_eq!(item_collection.items.len(), 2);
+        assert!(item_collection.items[1].geometry.is_none());
+    }
+
+    #[test]
     fn geometry_primary_column() {
         // https://github.com/stac-utils/rustac/issues/755
         let item_collection: ItemCollection = crate::read("data/multi-polygons.json").unwrap();
