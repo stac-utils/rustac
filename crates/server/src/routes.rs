@@ -11,7 +11,10 @@ use axum::{
 use bytes::{BufMut, BytesMut};
 use http::Method;
 use serde::Serialize;
-use stac::api::{Collections, GetItems, GetSearch, ItemCollection, Items, Root, Search};
+use stac::api::{
+    CollectionSearch, Collections, GetCollectionSearch, GetItems, GetSearch, ItemCollection, Items,
+    Root, Search,
+};
 use stac::{
     Collection, Item,
     mime::{APPLICATION_GEOJSON, APPLICATION_OPENAPI_3_0},
@@ -42,6 +45,7 @@ pub struct GeoJson<T>(pub T);
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         match self {
+            Error::Server(crate::Error::BadRequest(message)) => (StatusCode::BAD_REQUEST, message),
             Error::Server(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()),
             Error::NotFound(message) => (StatusCode::NOT_FOUND, message),
             Error::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
@@ -106,6 +110,7 @@ pub fn from_api<B: Backend>(api: Api<B>) -> Router {
         .route("/api.html", get(service_doc))
         .route("/conformance", get(conformance))
         .route("/queryables", get(queryables))
+        .route("/collection-queryables", get(collection_queryables))
         .route("/collections", get(collections))
         .route("/collections/{collection_id}", get(collection))
         .route("/collections/{collection_id}/items", get(items))
@@ -160,8 +165,29 @@ pub async fn queryables<B: Backend>(State(api): State<Api<B>>) -> Response {
 
 /// Returns the `/collections` endpoint from the [ogcapi-features conformance
 /// class](https://github.com/radiantearth/stac-api-spec/blob/release/v1.0.0/ogcapi-features/README.md#endpoints).
-pub async fn collections<B: Backend>(State(api): State<Api<B>>) -> Result<Json<Collections>> {
-    api.collections().await.map(Json).map_err(Error::from)
+pub async fn collections<B: Backend>(
+    State(api): State<Api<B>>,
+    search: Query<GetCollectionSearch>,
+) -> Result<Json<Collections>> {
+    if !api.backend.has_collection_search() {
+        return api.collections().await.map(Json).map_err(Error::from);
+    }
+    let search = CollectionSearch::try_from(search.0)
+        .and_then(CollectionSearch::valid)
+        .map_err(|error| Error::BadRequest(format!("invalid query: {error}")))?;
+    api.collection_search(search)
+        .await
+        .map(Json)
+        .map_err(Error::from)
+}
+
+/// Returns the `/collection-queryables` endpoint.
+pub async fn collection_queryables<B: Backend>(State(api): State<Api<B>>) -> Response {
+    (
+        [(CONTENT_TYPE, "application/schema+json")],
+        Json(api.backend.collection_queryables()),
+    )
+        .into_response()
 }
 
 /// Returns the `/collections/{collectionId}` endpoint from the [ogcapi-features
@@ -337,6 +363,71 @@ mod tests {
         assert_eq!(
             response.headers().get(CONTENT_TYPE).unwrap(),
             "application/json"
+        );
+    }
+
+    async fn body(response: Response<Body>) -> serde_json::Value {
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    async fn body_ids(response: Response<Body>) -> Vec<String> {
+        assert_eq!(response.status(), StatusCode::OK);
+        body(response).await["collections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["id"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn collections_search() {
+        let backend = crate::backend::memory::tests::searchable_backend().await;
+        let response = get(backend.clone(), "/collections?q=elevation&sortby=-title").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = body(response).await;
+        assert_eq!(body["numberMatched"], 2);
+        assert_eq!(body["collections"][0]["id"], "gamma");
+
+        let response = get(
+            backend.clone(),
+            "/collections?filter=license%20%3D%20%27MIT%27",
+        )
+        .await;
+        assert_eq!(body_ids(response).await, ["beta"]);
+
+        // A box across the antimeridian is valid.
+        let response = get(backend, "/collections?bbox=175,0,-175,5").await;
+        assert_eq!(body_ids(response).await, ["beta"]);
+    }
+
+    #[tokio::test]
+    async fn collections_search_bad_requests() {
+        let backend = crate::backend::memory::tests::searchable_backend().await;
+        for uri in [
+            "/collections?bbox=1,2,3",
+            "/collections?bbox=0,10,1,5",
+            "/collections?datetime=2024-02-01T00:00:00Z/2024-01-01T00:00:00Z",
+            "/collections?limit=ten",
+            "/collections?filter=license%20%3D",
+            "/collections?filter-lang=cql-json&filter=x",
+            "/collections?token=abc",
+        ] {
+            let response = get(backend.clone(), uri).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn collection_queryables() {
+        let response = get(MemoryBackend::new(), "/collection-queryables").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get(CONTENT_TYPE).unwrap(),
+            "application/schema+json"
         );
     }
 

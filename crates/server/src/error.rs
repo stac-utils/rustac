@@ -19,6 +19,14 @@ pub enum Error {
     #[error(transparent)]
     StacDuckdb(#[from] stac_duckdb::Error),
 
+    /// The request is invalid, e.g. an unparseable filter. Served as a 400.
+    #[error("bad request: {0}")]
+    BadRequest(String),
+
+    /// The backend does not support this operation.
+    #[error("not supported: {0}")]
+    Unsupported(&'static str),
+
     /// A memory backend error.
     #[error("memory backend error: {0}")]
     MemoryBackend(String),
